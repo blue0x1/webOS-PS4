@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Applies the PS4 settings chosen in the Settings app.
+
+The Settings app saves them as system preferences (ps4StickSpeed, ps4PadSpeed, ps4DoubleClose,
+ps4CornerBar, ps4SoundOutput). This follows those preferences and writes them where the
+programs that use them look: /run/ps4-input.conf for ps4-input, /etc/ps4-sound-output for ps4-audio.
+"""
+import json
+import os
+import re
+import subprocess
+import time
+
+KEYS = ['ps4StickSpeed', 'ps4PadSpeed', 'ps4DoubleClose', 'ps4CornerBar', 'ps4SoundOutput', 'ps4Command']
+CONF = '/run/ps4-input.conf'
+SOUND = '/etc/ps4-sound-output'
+prefs = {'ps4StickSpeed': 6, 'ps4PadSpeed': 5, 'ps4DoubleClose': True, 'ps4CornerBar': True}
+
+
+def write(path, text):
+    try:
+        if open(path).read() == text:
+            return
+    except OSError:
+        pass
+    tmp = path + '.new'
+    with open(tmp, 'w') as f:
+        f.write(text)
+    os.replace(tmp, path)
+    print('wrote', path, text.replace('\n', ' '), flush=True)
+
+
+def apply():
+    write(CONF, 'stick_speed=%d\nmouse_speed=%d\ndouble_close=%d\ncorner_bar=%d\n' % (
+        int(prefs['ps4StickSpeed']), int(prefs['ps4PadSpeed']), bool(prefs['ps4DoubleClose']), bool(prefs['ps4CornerBar'])))
+    out = prefs.get('ps4SoundOutput')
+    if isinstance(out, str) and out.replace('_', '').isalnum():
+        write(SOUND, out + '\n')
+
+
+MAC = re.compile(r'^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$')
+done_at = None
+
+
+def command(c):
+    """Actions the apps ask for through the ps4Command preference: {cmd, arg, at (ms)}.
+    Only a fresh request runs, once; it is cleared first so it never runs again after a restart."""
+    global done_at
+    if not isinstance(c, dict) or not c.get('cmd'):
+        return
+    at = c.get('at') or 0
+    if at == done_at or abs(time.time() * 1000 - at) > 15000:
+        return
+    done_at = at
+    subprocess.run(['luna-send', '-n', '1', 'luna://com.palm.systemservice/setPreferences',
+                    json.dumps({'ps4Command': {}})], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cmd, arg = c['cmd'], str(c.get('arg') or '')
+    print('command', cmd, arg, flush=True)
+    if cmd == 'poweroff':
+        subprocess.Popen(['systemctl', 'poweroff'])
+    elif cmd == 'reboot':
+        subprocess.Popen(['systemctl', 'reboot'])
+    elif cmd == 'pair':           # Look for new controllers for 60 seconds (ps4-pad-pair).
+        os.makedirs('/run/ps4-pad-pair', exist_ok=True)
+        write('/run/ps4-pad-pair/search-until', '%d\n' % (time.time() + 60))
+    elif cmd in ('bt-disconnect', 'bt-forget') and MAC.match(arg):
+        subprocess.run(['bluetoothctl', 'disconnect' if cmd == 'bt-disconnect' else 'remove', arg],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+
+
+def follow():
+    p = subprocess.Popen(['luna-send', '-i', 'luna://com.palm.systemservice/getPreferences',
+                          json.dumps({'keys': KEYS, 'subscribe': True})], stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        for k in KEYS:
+            if k in j:
+                prefs[k] = j[k]
+        apply()
+        command(j.get('ps4Command'))
+    p.wait()
+
+
+if __name__ == '__main__':
+    apply()
+    while True:
+        try:
+            follow()
+        except Exception as e:
+            print('error:', e, flush=True)
+        time.sleep(3)

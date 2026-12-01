@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Asks "Close <app>?" for the app in front, with Close and Cancel buttons.
+
+ps4-input runs this when Circle is pressed twice quickly. The alert is shown by webOS's own
+notification app; its Close button asks the application manager to close the app.
+"""
+import json
+import os
+import subprocess
+import time
+
+LAST_ALERT = '/tmp/ps4-close-prompt.alert'
+NEVER_CLOSE = {'', 'com.webos.app.home', 'com.webos.app.statusbar', 'com.webos.app.notification',
+               'com.webos.app.volume'}
+
+
+def luna(uri, params):
+    try:
+        out = subprocess.run(['luna-send', '-n', '1', '-w', '4000', uri, json.dumps(params)],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8).stdout
+        return json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
+    except Exception:
+        return {}
+
+
+def recent_app(running):
+    """The app that was in front until a moment ago, if it is still running.
+
+    The first Circle press is Back, and many apps go to the background on Back, so by the
+    second press nothing is in front. ps4-home-watch notes the last app in front."""
+    try:
+        state = json.load(open('/tmp/ps4-foreground'))
+    except (OSError, ValueError):
+        return ''
+    app, gone = state.get('app') or '', state.get('gone')
+    if gone and time.time() - gone > 3:
+        return ''
+    return app if any(r.get('id') == app for r in running) else ''
+
+
+def main():
+    app = luna('luna://com.webos.service.applicationmanager/getForegroundAppInfo', {}).get('appId', '')
+    running = luna('luna://com.webos.service.applicationmanager/running', {}).get('running', [])
+    if not app:
+        app = recent_app(running)
+    if app in NEVER_CLOSE:
+        return
+    info = luna('luna://com.webos.service.applicationmanager/getAppInfo', {'id': app}).get('appInfo', {})
+    title = info.get('title') or app
+
+    # Only one prompt at a time.
+    if os.path.exists(LAST_ALERT):
+        luna('luna://com.webos.notification/closeAlert', {'alertId': open(LAST_ALERT).read().strip()})
+
+    # The alert is drawn by the notification app, which closes itself when idle. Start it if
+    # needed and give it time to listen for alerts, or the alert is missed.
+    if not any(r.get('id') == 'com.webos.app.notification' for r in running):
+        luna('luna://com.webos.service.applicationmanager/launch', {'id': 'com.webos.app.notification', 'params': {'displayAffinity': 0}})
+        time.sleep(2.5)
+
+    reply = luna('luna://com.webos.notification/createAlert', {
+        'sourceId': 'com.webos.app.home',
+        'message': 'Close %s?' % title,
+        'buttons': [
+            {'label': 'Close', 'onclick': 'luna://com.webos.service.applicationmanager/close',
+             'params': {'id': app}},
+            {'label': 'Cancel'},
+        ],
+    })
+    if reply.get('alertId'):
+        open(LAST_ALERT, 'w').write(reply['alertId'])
+
+
+if __name__ == '__main__':
+    main()

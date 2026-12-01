@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply PS4 settings from the Settings app
+After=ls-hubd.service
+
+[Service]
+ExecStart=/usr/sbin/ps4-prefs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

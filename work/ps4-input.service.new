@@ -1,0 +1,15 @@
+# The controller, keyboard and mouse as a TV remote for webOS (see /usr/sbin/ps4-input).
+# It starts before the screen program, which only draws a cursor for devices that exist by then.
+[Unit]
+Description=PS4 controller, keyboard and mouse input for webOS
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=surface-manager-daemon.service surface-manager.service
+
+[Service]
+ExecStart=/usr/sbin/ps4-input
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=sysinit.target

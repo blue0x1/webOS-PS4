@@ -1,0 +1,26 @@
+# Build output and downloads
+build/
+out/
+work/dl/
+work/crash/
+work/logs/
+work/meta/
+work/peek/
+work/webos.raw
+# Compiled tools (built from the .c files)
+tools/evw
+tools/fakebtn
+tools/fakecircle
+tools/fakepad
+tools/ps4-input
+tools/vinput
+tools/vmouse
+# Old copies and caches
+*.before-*
+__pycache__/
+tools/refresh-contributors.sh
+tools/ps5-share/
+# Screenshots
+work/home/shots/
+work/settings2/shots/
+design/shots/

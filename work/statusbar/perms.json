@@ -1,0 +1,22 @@
+{
+    "com.webos.app.statusbar-*": [
+        "application.launcher",
+        "networkconnection.management",
+        "networkconnection.query",
+        "settings.management",
+        "settings.query",
+        "systemsettings.management",
+        "systemsettings.query",
+        "time.management",
+        "time.query",
+        "wifi.management",
+        "wifi.query",
+        "audio.query",
+        "audio.operation",
+        "bluetooth.query",
+        "bluetooth.management",
+        "bluetooth.operation",
+        "private",
+        "public"
+    ]
+}

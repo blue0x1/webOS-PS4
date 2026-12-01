@@ -1,0 +1,3 @@
+# The PS4 cursor (ps4-input's virtual mouse) is read by Qt's mouse plugin only. Without the "mouse"
+# tag, webOS's own pointer handler does not also pick it up and turn its clicks into touches.
+SUBSYSTEM=="input", ATTRS{name}=="PS4 cursor", ENV{ID_INPUT_MOUSE}="", ENV{ID_INPUT_JOYSTICK}=""

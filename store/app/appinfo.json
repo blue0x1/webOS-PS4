@@ -1,0 +1,18 @@
+{
+	"id": "com.ps4.store",
+	"version": "1.0.0",
+	"vendor": "PS4 webOS",
+	"type": "web",
+	"main": "index.html",
+	"title": "PS4 Store",
+	"icon": "icon.png",
+	"largeIcon": "icon.png",
+	"trustLevel": "trusted",
+	"requiredPermissions": [
+		"application.operation",
+		"application.launcher",
+		"applicationinstall.management",
+		"download.management",
+		"download.operation"
+	]
+}

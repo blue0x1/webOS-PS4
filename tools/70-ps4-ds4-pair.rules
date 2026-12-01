@@ -1,0 +1,2 @@
+# Pair a DualShock 4 with this PS4 whenever it is plugged in by USB (see /usr/sbin/ps4-ds4-pair).
+ACTION=="add", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="05c4|09cc|0ba0", RUN+="/usr/bin/systemd-run --no-block --unit=ps4-ds4-pair-%k /usr/sbin/ps4-ds4-pair"

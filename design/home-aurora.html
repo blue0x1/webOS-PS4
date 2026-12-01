@@ -1,0 +1,84 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+body { background: #05060a; }
+.sky { position: absolute; inset: 0; overflow: hidden; }
+.blob { position: absolute; border-radius: 50%; filter: blur(140px); }
+.grain { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5,6,10,0) 40%, rgba(5,6,10,.7)); }
+.status { position: absolute; top: 56px; right: 96px; display: flex; gap: 30px; align-items: center; font-size: 24px; color: rgba(255,255,255,.85); }
+.clock { position: absolute; left: 120px; top: 150px; }
+.clock .t { font-size: 230px; font-weight: 200; letter-spacing: -0.055em; line-height: .9; }
+.clock .d { font-size: 36px; font-weight: 400; margin-top: 26px; color: rgba(255,255,255,.85); }
+.clock .w { display: flex; align-items: center; gap: 14px; margin-top: 16px; font-size: 26px; color: rgba(255,255,255,.6); }
+.widgets { position: absolute; right: 96px; top: 150px; width: 560px; display: flex; flex-direction: column; gap: 22px; }
+.card { border-radius: 30px; padding: 28px 32px; }
+.card .h { font-size: 18px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.55); margin-bottom: 18px; display: flex; gap: 10px; align-items: center; }
+.np { display: flex; gap: 24px; align-items: center; }
+.np .cover { width: 108px; height: 108px; border-radius: 20px; background: linear-gradient(135deg, #ff9a6b, #c2417a 55%, #4a2a8a); flex: none;
+  box-shadow: 0 14px 30px rgba(0,0,0,.4); }
+.np .ti { font-size: 28px; font-weight: 600; }
+.np .ar { font-size: 22px; color: rgba(255,255,255,.6); margin-top: 6px; }
+.bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); margin-top: 22px; overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: #fff; }
+.ctl { display: flex; gap: 26px; margin-top: 18px; color: #fff; align-items: center; }
+.line { display: flex; justify-content: space-between; align-items: center; font-size: 24px; padding: 8px 0; }
+.line span:last-child { color: rgba(255,255,255,.6); }
+.dock { position: absolute; left: 50%; transform: translateX(-50%); bottom: 70px; display: flex; gap: 26px; align-items: flex-end;
+  padding: 24px 30px; border-radius: 48px; }
+.dock .tile { width: 128px; height: 128px; border-radius: 32px; }
+.dock .tile img { width: 62%; }
+.dock .tile.focus { transform: translateY(-22px) scale(1.18); }
+.dock .sep { width: 2px; height: 96px; background: rgba(255,255,255,.14); align-self: center; border-radius: 1px; }
+.tag { position: absolute; left: 50%; transform: translateX(-50%); bottom: 300px; font-size: 24px; font-weight: 600;
+  padding: 12px 26px; border-radius: 22px; background: rgba(255,255,255,.92); color: #0b0c10; }
+.dotrun { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.dotrun i { width: 7px; height: 7px; border-radius: 4px; background: rgba(255,255,255,.7); }
+</style></head>
+<body>
+<div class="sky">
+  <div class="blob" style="width:900px;height:700px;left:-120px;top:380px;background:#1fb6a6;opacity:.55"></div>
+  <div class="blob" style="width:1000px;height:760px;left:620px;top:-260px;background:#6b46ff;opacity:.55"></div>
+  <div class="blob" style="width:760px;height:620px;right:-160px;top:420px;background:#ff5f8f;opacity:.38"></div>
+  <div class="grain"></div>
+</div>
+
+<div class="status"><i data-i="bt"></i><i data-i="wifi"></i><i data-i="bell"></i></div>
+
+<div class="clock">
+  <div class="t">16:48</div>
+  <div class="d">Tuesday, 10 November</div>
+  <div class="w"><i data-i="cloud" style="width:32px;height:32px"></i>14° · Partly cloudy · Istanbul</div>
+</div>
+
+<div class="widgets">
+  <div class="card glass">
+    <div class="h"><i data-i="music" style="width:22px;height:22px"></i>Now playing</div>
+    <div class="np"><div class="cover"></div><div><div class="ti">Midnight Drive</div><div class="ar">Lo-fi Radio · Jellyfin</div></div></div>
+    <div class="bar"><i style="width:38%"></i></div>
+    <div class="ctl"><i data-i="pause" style="width:30px;height:30px"></i><i data-i="next" style="width:28px;height:28px"></i><span style="margin-left:auto;font-size:20px;color:rgba(255,255,255,.55)">1:24 / 3:40</span></div>
+  </div>
+  <div class="card glass">
+    <div class="h"><i data-i="down" style="width:22px;height:22px"></i>Downloading</div>
+    <div class="line"><span>RetroArch</span><span>64 %</span></div>
+    <div class="bar" style="margin-top:10px"><i style="width:64%;background:linear-gradient(90deg,#5ee7d0,#7c5cff)"></i></div>
+  </div>
+  <div class="card glass">
+    <div class="line"><span style="display:flex;gap:14px;align-items:center"><i data-i="wifi" style="width:26px;height:26px"></i>HomeWiFi</span><span>Connected</span></div>
+    <div class="line"><span style="display:flex;gap:14px;align-items:center"><i data-i="pad" style="width:26px;height:26px"></i>DualShock 4</span><span>82 %</span></div>
+  </div>
+</div>
+
+<div class="tag">Jellyfin</div>
+<div class="dock glass">
+  <div class="tile focus" data-app="jellyfin"></div>
+  <div class="tile" data-app="youtube"></div>
+  <div class="tile" data-app="crunchyroll"></div>
+  <div class="tile" data-app="twitch"></div>
+  <div class="tile" data-app="moonlight"></div>
+  <div class="tile" data-app="retroarch"></div>
+  <div class="sep"></div>
+  <div class="tile" data-app="store"></div>
+  <div class="tile" data-app="settings"></div>
+</div>
+<script src="icons.js"></script>
+</body></html>

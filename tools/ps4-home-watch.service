@@ -1,0 +1,11 @@
+[Unit]
+Description=PS4: show the home screen when an app closes
+After=sam.service
+
+[Service]
+ExecStart=/usr/sbin/ps4-home-watch
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,2 @@
+# PS4: the Marvell driver names the Wi-Fi card mlan0, but webOS only looks for wlan0.
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="mlan0", NAME="wlan0"

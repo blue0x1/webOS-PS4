@@ -1,0 +1,4 @@
+# PS4: the HDMI audio cable sensors are switch-only input devices. Maliit (the on-screen
+# keyboard) crashes reading their switch bits (a too-small buffer in tryEvdevDevice).
+# Nothing in the UI uses them, so stop marking them as input devices.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_SWITCH}=="1", ENV{ID_INPUT_KEY}!="1", ENV{ID_INPUT_MOUSE}!="1", ENV{ID_INPUT}=""

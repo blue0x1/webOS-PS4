@@ -1,0 +1,11 @@
+[Unit]
+Description=PS4: trust Bluetooth devices as soon as they are paired
+After=bluetooth.service
+
+[Service]
+ExecStart=/usr/sbin/ps4-bt-trust
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=PS4: sound through the TV (HDMI)
+After=pulseaudio.service audiod.service
+
+[Service]
+Environment=PULSE_SERVER=unix:/var/run/pulse/native
+ExecStart=/usr/sbin/ps4-audio
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

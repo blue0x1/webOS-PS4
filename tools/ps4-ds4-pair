@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Pairs a DualShock 4 with this PS4 over the USB cable, the way the PS4's own system does.
+
+Plug the controller in by USB: this writes the PS4's Bluetooth address and a new link key into
+the controller, and stores the same key for BlueZ. From then on the PS button connects the
+controller by Bluetooth, with no pairing mode and nothing to confirm.
+
+A udev rule runs this when a controller is plugged in (70-ps4-ds4-pair.rules). By hand:
+  ps4-ds4-pair            pair every controller plugged in by USB
+  ps4-ds4-pair --status   show which console each one is paired with
+"""
+import fcntl
+import glob
+import os
+import subprocess
+import sys
+import time
+
+SONY = 0x054C
+DS4 = {0x05C4, 0x09CC, 0x0BA0}           # DualShock 4 v1, v2, USB wireless adapter
+BUS_USB = 3
+STORE = '/var/lib/bluetooth'
+
+
+def ioc(direction, nr, size):
+    return (direction << 30) | (size << 16) | (ord('H') << 8) | nr
+
+
+HIDIOCGRAWINFO = ioc(2, 0x03, 8)
+
+
+def get_feature(fd, report, size):
+    buf = bytearray(size)
+    buf[0] = report
+    fcntl.ioctl(fd, ioc(3, 0x07, size), buf)
+    return bytes(buf)
+
+
+def set_feature(fd, data):
+    buf = bytearray(data)
+    fcntl.ioctl(fd, ioc(3, 0x06, len(buf)), buf)
+
+
+def mac(b):
+    """Six bytes, lowest first (as the controller sends them), to AA:BB:CC:DD:EE:FF."""
+    return ':'.join('%02X' % x for x in reversed(b))
+
+
+def mac_bytes(text):
+    return bytes(reversed(bytes.fromhex(text.replace(':', ''))))
+
+
+def adapter_address():
+    for path in glob.glob('/sys/class/bluetooth/hci*/address'):
+        a = open(path).read().strip().upper()
+        if a and a != '00:00:00:00:00:00':
+            return a
+    out = subprocess.run(['hciconfig', 'hci0'], capture_output=True, text=True).stdout
+    for word in out.split():
+        if word.count(':') == 5:
+            return word.upper()
+    raise SystemExit('no Bluetooth adapter found')
+
+
+def controllers():
+    """(hidraw path, product id) of each DualShock 4 on USB."""
+    found = []
+    for dev in sorted(glob.glob('/dev/hidraw*')):
+        try:
+            fd = os.open(dev, os.O_RDWR)
+        except OSError:
+            continue
+        try:
+            info = bytearray(8)
+            fcntl.ioctl(fd, HIDIOCGRAWINFO, info)
+            bus = int.from_bytes(info[0:4], 'little')
+            vendor = int.from_bytes(info[4:6], 'little', signed=False)
+            product = int.from_bytes(info[6:8], 'little', signed=False)
+            if bus == BUS_USB and vendor == SONY and product in DS4:
+                found.append((dev, product))
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+    return found
+
+
+def has_key(adapter, device):
+    try:
+        return '[LinkKey]' in open(os.path.join(STORE, adapter, device, 'info')).read()
+    except OSError:
+        return False
+
+
+def write_store(adapter, device, product, key):
+    folder = os.path.join(STORE, adapter, device)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, 'info'), 'w') as f:
+        f.write('[General]\nName=Wireless Controller\nClass=0x002508\nSupportedTechnologies=BR/EDR;\n'
+                'Trusted=true\nBlocked=false\nWakeAllowed=true\n'
+                'Services=00001124-0000-1000-8000-00805f9b34fb;00001200-0000-1000-8000-00805f9b34fb;\n\n'
+                '[DeviceID]\nSource=2\nVendor=1356\nProduct=%d\nVersion=256\n\n'
+                '[LinkKey]\nKey=%s\nType=4\nPINLength=0\n' % (product, key.hex().upper()))
+    # Old cached details can make BlueZ ignore the new key.
+    try:
+        os.remove(os.path.join(STORE, adapter, 'cache', device))
+    except OSError:
+        pass
+
+
+def main():
+    status = '--status' in sys.argv
+    force = '--force' in sys.argv
+    adapter = adapter_address()
+    pads = controllers()
+    if not pads:
+        print('no DualShock 4 plugged in by USB')
+        return
+    changed = False
+    for dev, product in pads:
+        fd = os.open(dev, os.O_RDWR)
+        try:
+            r = get_feature(fd, 0x12, 16)
+            device, host = mac(r[1:7]), mac(r[10:16])
+            print('%s: controller %s, paired with %s%s' % (dev, device, host, ' (this PS4)' if host == adapter else ''))
+            if status:
+                continue
+            if host == adapter and has_key(adapter, device) and not force:
+                print('  already paired with this PS4')
+                continue
+            key = os.urandom(16)
+            set_feature(fd, b'\x13' + mac_bytes(adapter) + key)
+            time.sleep(0.3)
+            check = mac(get_feature(fd, 0x12, 16)[10:16])
+            if check != adapter:
+                print('  the controller did not take the new address (%s)' % check)
+                continue
+            write_store(adapter, device, product, key)
+            print('  paired: press the PS button after unplugging to connect by Bluetooth')
+            changed = True
+        finally:
+            os.close(fd)
+    if changed:
+        # BlueZ reads stored keys when it starts; webOS's Bluetooth service follows BlueZ.
+        subprocess.run(['systemctl', 'restart', 'bluetooth'])
+        time.sleep(2)
+        subprocess.run(['systemctl', 'restart', 'webos-bluetooth-service'])
+
+
+if __name__ == '__main__':
+    main()

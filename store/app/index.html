@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PS4 Store</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icon.png" alt=""><span>PS4 Store</span></div>
+  <nav>
+    <button class="tab active" data-view="discover">Discover</button>
+    <button class="tab" data-view="installed">Installed</button>
+    <button class="tab" data-view="sources">Sources</button>
+  </nav>
+  <button id="close" class="icon-btn" title="Close">✕</button>
+</header>
+
+<main>
+  <section id="discover" class="view active">
+    <div class="toolbar">
+      <input id="search" type="text" placeholder="Search apps">
+      <div id="cats" class="chips"></div>
+    </div>
+    <div id="grid" class="grid"></div>
+    <p id="empty" class="note hidden">No apps found.</p>
+  </section>
+
+  <section id="installed" class="view">
+    <div id="installed-list" class="list"></div>
+  </section>
+
+  <section id="sources" class="view">
+    <p class="note">A source is a web address of a <code>catalog.json</code> file. The built-in source is always on.</p>
+    <div id="source-list" class="list"></div>
+    <div class="add-source">
+      <input id="source-url" type="text" placeholder="https://example.com/catalog.json">
+      <button id="add-source" class="btn primary">Add source</button>
+    </div>
+  </section>
+</main>
+
+<div id="detail" class="overlay hidden">
+  <div class="sheet">
+    <button id="detail-close" class="icon-btn corner">✕</button>
+    <div class="detail-head">
+      <img id="d-icon" alt="">
+      <div>
+        <h2 id="d-title"></h2>
+        <div id="d-meta" class="meta"></div>
+      </div>
+    </div>
+    <p id="d-desc"></p>
+    <p id="d-source" class="note"></p>
+    <div id="d-progress" class="progress hidden"><div></div></div>
+    <p id="d-status" class="note"></p>
+    <div id="d-actions" class="actions"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="luna.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

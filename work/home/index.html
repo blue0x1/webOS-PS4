@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<link rel="stylesheet" href="style.css?v=7">
+</head>
+<body>
+
+<header>
+  <nav class="glass">
+    <button class="f on" data-go="home">Home</button>
+    <button class="f" data-go="apps">Apps</button>
+    <button class="f" data-launch="com.ps4.store">Store</button>
+    <button class="f" data-launch="com.palm.app.settings">Settings</button>
+  </nav>
+  <div class="status">
+    <svg id="st-bt" class="ic" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+    <svg id="st-wifi" class="ic" viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.6a10 10 0 0 1 14 0"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r=".9" fill="currentColor"/></svg>
+    <span id="clock">--:--</span>
+    <button class="f power" id="power" aria-label="Power"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
+  </div>
+</header>
+
+<main id="scroll">
+  <div id="art">
+    <div class="glow"></div>
+    <div class="ring b"></div><div class="ring"></div>
+    <img id="art-logo" class="logo" alt=""><img id="art-logo-2" class="logo" alt="">
+  </div>
+  <div id="fade"></div>
+  <section id="hero">
+    <div class="eyebrow" id="h-eyebrow">Welcome</div>
+    <h1 id="h-title">Home</h1>
+    <p id="h-desc"></p>
+    <div class="meta" id="h-meta"></div>
+    <div class="actions">
+      <button class="f pill white" id="h-open">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/></svg>Open
+      </button>
+      <button class="f pill glass" id="h-info">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".9" fill="currentColor"/></svg>Details
+      </button>
+    </div>
+  </section>
+
+  <section class="shelf">
+    <h2 id="recent-title">Your apps</h2>
+    <div class="row" id="recent"></div>
+  </section>
+
+  <section class="shelf" id="all-section">
+    <h2>All apps <small id="all-count"></small></h2>
+    <div class="grid" id="all"></div>
+  </section>
+</main>
+
+<div id="power-sheet" class="overlay hidden">
+  <div class="card glass">
+    <h3>Turn off the PS4?</h3>
+    <div class="dim" id="p-note">Open apps close first.</div>
+    <div class="actions">
+      <button class="f pill white" id="p-off">Turn off</button>
+      <button class="f pill glass" id="p-restart">Restart</button>
+      <button class="f pill glass" id="p-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+<div id="sheet" class="overlay hidden">
+  <div class="card glass">
+    <div class="sheet-head">
+      <img id="s-icon" alt="">
+      <div><h3 id="s-title"></h3><div class="dim" id="s-sub"></div></div>
+    </div>
+    <dl id="s-list"></dl>
+    <div class="actions">
+      <button class="f pill white" id="s-open">Open</button>
+      <button class="f pill glass" id="s-close">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js?v=7"></script>
+</body>
+</html>

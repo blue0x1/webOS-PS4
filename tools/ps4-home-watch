@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Brings the home screen back when the app in front closes.
+
+The home screen is a system window, so it never counts as "the app in front". When an app
+closes, webOS leaves nothing in front and the screen stays black until home is launched again.
+This watches the app in front and launches home when an app goes away and nothing replaces it.
+
+It also writes the last app in front to /tmp/ps4-foreground, for ps4-close-prompt: the first
+Circle press is Back, which sends many apps to the background before the second press asks.
+"""
+import json
+import os
+import subprocess
+import time
+
+AM = 'luna://com.webos.service.applicationmanager/'
+POLL = 0.8      # seconds between checks
+SETTLE = 1.2    # seconds with nothing in front before home is launched
+STATE = '/tmp/ps4-foreground'
+
+
+def remember(app, gone):
+    try:
+        with open(STATE + '.new', 'w') as f:
+            json.dump({'app': app, 'gone': gone}, f)
+        os.replace(STATE + '.new', STATE)
+    except OSError:
+        pass
+
+
+def luna(method, params):
+    try:
+        out = subprocess.run(['luna-send', '-n', '1', '-w', '3000', AM + method, json.dumps(params)],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                             timeout=6).stdout.strip()
+        return json.loads(out.splitlines()[-1]) if out else None
+    except Exception:
+        return None
+
+
+def main():
+    last = ''
+    empty_since = None
+    while True:
+        reply = luna('getForegroundAppInfo', {})
+        if reply is not None:
+            app = reply.get('appId', '')
+            if app:
+                if app != last or empty_since:
+                    remember(app, None)
+                last, empty_since = app, None
+            elif last:
+                # An app was in front and now nothing is. Wait a moment, since switching
+                # between two apps can pass through "nothing" briefly.
+                if not empty_since:
+                    empty_since = time.monotonic()
+                    remember(last, time.time())
+                if time.monotonic() - empty_since >= SETTLE:
+                    print('%s closed, showing home' % last, flush=True)
+                    luna('launch', {'id': 'com.webos.app.home', 'params': {'displayAffinity': 0}})
+                    last, empty_since = '', None
+        time.sleep(POLL)
+
+
+if __name__ == '__main__':
+    main()

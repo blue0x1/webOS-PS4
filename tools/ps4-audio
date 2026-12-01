@@ -1,0 +1,30 @@
+#!/bin/sh
+# ps4-audio: keeps sound on the TV (HDMI).
+#
+# webOS opens its built-in sound output ("pcm_output") at hw:0,0, but the PS4's HDMI sound is
+# at hw:0,3, so webOS had no TV output at all. And when the controller is plugged in by USB, its
+# headphone jack becomes a sound card and webOS sends all sound there.
+# This opens the HDMI output under the name webOS expects, then keeps it selected.
+# To keep sound somewhere else, put that output's name in /etc/ps4-sound-output
+# (for example usb_speaker0 for the controller's headphone jack).
+
+DEVICE=hw:0,3
+AUDIO=luna://com.webos.service.audio
+
+wanted() { cat /etc/ps4-sound-output 2>/dev/null || echo pcm_output; }
+
+while true; do
+    if pactl info >/dev/null 2>&1; then
+        pactl list short sinks | grep -q "pcm_output" ||
+            pactl load-module module-alsa-sink device=$DEVICE sink_name=pcm_output \
+                tsched=0 fragment_size=4096 mmap=0 >/dev/null 2>&1
+        want=$(wanted)
+        now=$(luna-send -n 1 -w 3000 $AUDIO/getSoundOutput '{}' 2>/dev/null |
+              sed -n 's/.*"soundOutput":"\([^"]*\)".*/\1/p')
+        if [ -n "$now" ] && [ "$now" != "$want" ]; then
+            luna-send -n 1 -w 3000 $AUDIO/setSoundOutput "{\"soundOutput\":\"$want\"}" >/dev/null 2>&1 &&
+                echo "sound output: $now -> $want"
+        fi
+    fi
+    sleep 5
+done

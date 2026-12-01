@@ -1,0 +1,15 @@
+# Copyright (C) 2026 Chokri Hammedi (blue0x1) <https://github.com/blue0x1>
+[Unit]
+Description=Pair PlayStation controllers over Bluetooth (hold SHARE + PS)
+After=bluetooth.service
+Requires=bluetooth.service
+# Restarted with Bluetooth: its pairing agent is lost when Bluetooth restarts.
+PartOf=bluetooth.service
+
+[Service]
+ExecStart=/usr/sbin/ps4-pad-pair
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

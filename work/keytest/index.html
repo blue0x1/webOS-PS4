@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Key test</title>
+<style>body{background:#111;color:#eee;font:28px monospace;margin:40px}h1{font-size:44px;color:#fc6}div{margin:6px 0}</style>
+<h1>Key test: press keys and buttons</h1><div id="mm" style="color:#6cf">no mouse move yet</div><div id="log"></div>
+<script>
+var n = 0;
+function show(t) { var d = document.createElement('div'); d.textContent = (++n) + '. ' + t; var l = document.getElementById('log'); l.insertBefore(d, l.firstChild); while (l.children.length > 20) l.removeChild(l.lastChild); }
+window.addEventListener('keydown', function (e) { show('keydown key="' + e.key + '" code="' + e.code + '" keyCode=' + e.keyCode); e.preventDefault(); }, true);
+window.addEventListener('mousedown', function (e) { show('mousedown button=' + e.button + ' at ' + e.clientX + ',' + e.clientY); }, true);
+window.addEventListener('mouseup', function (e) { show('mouseup button=' + e.button); }, true);
+window.addEventListener('click', function (e) { show('CLICK at ' + e.clientX + ',' + e.clientY); }, true);
+window.addEventListener('touchend', function (e) { show('touchend'); }, true);
+window.addEventListener('touchstart', function (e) { show('touchstart at ' + Math.round(e.touches[0].clientX) + ',' + Math.round(e.touches[0].clientY)); }, true);
+window.addEventListener('wheel', function (e) { show('wheel deltaY=' + e.deltaY); }, true);
+var mmn=0; window.addEventListener('mousemove', function (e) { mmn++; document.getElementById('mm').textContent = 'last mouse move: ' + e.clientX + ',' + e.clientY + ' (screen ' + e.screenX + ',' + e.screenY + '), ' + mmn + ' moves'; }, true);
+show('ready');
+</script>
