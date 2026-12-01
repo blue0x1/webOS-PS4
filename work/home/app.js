@@ -356,6 +356,7 @@
   });
 
   document.addEventListener('webOSRelaunch', function () {
+    try { if (window.webOSSystem && webOSSystem.activate) webOSSystem.activate(); else if (window.PalmSystem && PalmSystem.activate) PalmSystem.activate(); } catch (e) {}
     if (!$('sheet').classList.contains('hidden')) closeSheet();
     $('scroll').scrollTop = 0;
     render();

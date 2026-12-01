@@ -5,9 +5,15 @@
   'use strict';
 
   /* ---------- services ---------- */
+  var live = [];   // bridges waiting for a reply (a dropped bridge loses its reply)
   function call(uri, params, cb) {
     var b = new PalmServiceBridge();
-    b.onservicecallback = function (r) { var j; try { j = JSON.parse(r); } catch (e) { j = { returnValue: false }; } if (cb) cb(j); };
+    live.push(b);
+    b.onservicecallback = function (r) {
+      var j; try { j = JSON.parse(r); } catch (e) { j = { returnValue: false }; }
+      if (!j.subscribed) { var i = live.indexOf(b); if (i >= 0) live.splice(i, 1); }
+      if (cb) cb(j);
+    };
     b.call(uri, JSON.stringify(params || {}));
     return b;
   }
@@ -97,7 +103,7 @@
     out += group('Networks', '<button data-act="wifi-scan" data-key="wifi-scan">' + (w.scanning ? 'Searching…' : 'Search again') + '</button>');
     var nets = w.list.filter(function (n) { return n.ssid !== w.ssid; });
     out += nets.length ? list(nets.map(function (n) {
-      return row({ t: n.displayName || n.ssid, s: n.secure ? 'Secured' : 'Open', act: 'wifi-join:' + n.ssid, key: 'net:' + n.ssid,
+      return row({ t: n.displayName || n.ssid, s: joining && joining.ssid === n.ssid ? 'Connecting…' : n.secure ? 'Secured' : 'Open', act: 'wifi-join:' + n.ssid, key: 'net:' + n.ssid,
         right: (n.secure ? ic('lock') : '') + bars(n.bars) });
     })) : note(w.scanning ? 'Looking for networks…' : w.err ? 'Could not search: ' + esc(w.err) : 'No other networks found.');
     return out;
@@ -264,15 +270,42 @@
       return '<button class="cat' + (c[0] === S.cat ? ' on' : '') + '" data-cat="' + c[0] + '" data-key="cat:' + c[0] + '">' + ic(c[0]) + '<span>' + c[1] + '</span></button>';
     }).join('');
   }
-  var drawQueued = false;
+  var drawQueued = false, lastHtml = '';
+  /* Changes only the rows that differ. Re-creating a row restarts its focus animation, which
+     showed as flicker whenever Wi-Fi or Bluetooth reported anything. */
+  function sameTag(a, b) {
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
+    if (a.nodeType !== 1) return true;
+    if (a.attributes.length !== b.attributes.length) return false;
+    for (var i = 0; i < b.attributes.length; i++) if (a.getAttribute(b.attributes[i].name) !== b.attributes[i].value) return false;
+    return true;
+  }
+  function patch(cur, next) {
+    var i = 0, o = cur.firstChild, n = next.firstChild;
+    while (n) {
+      var nn = n.nextSibling;
+      if (!o) cur.appendChild(n);
+      else if (o.nodeType === 1 && n.nodeType === 1 && o.outerHTML === n.outerHTML) {}
+      else if (o.nodeType === 3 && n.nodeType === 3) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; }
+      else if (sameTag(o, n) && o.nodeName !== 'svg') patch(o, n);
+      else { cur.replaceChild(n, o); o = n; }
+      o = o ? o.nextSibling : null; n = nn;
+    }
+    while (o) { var x = o.nextSibling; cur.removeChild(o); o = x; }
+  }
   function draw() {
     if (drawQueued) return;
     drawQueued = true;
     requestAnimationFrame(function () {
       drawQueued = false;
+      var html = PAGES[S.cat]();
+      if (html === lastHtml) return;           // nothing changed: leave the page alone
+      lastHtml = html;
       var a = document.activeElement, key = a && a.dataset ? a.dataset.key : null, top = mainEl.scrollTop;
-      pageEl.innerHTML = PAGES[S.cat]();
+      var fresh = document.createElement('div'); fresh.innerHTML = html;
+      patch(pageEl, fresh);
       mainEl.scrollTop = top;
+      if (a && pageEl.contains(a)) return;     // the focused row was kept as it was
       if (key && !catsEl.contains(a)) {
         var again = pageEl.querySelector('[data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]');
         if (again) again.focus({ preventScroll: true }); else { var f = focusables(pageEl)[0]; if (f) f.focus({ preventScroll: true }); else catFocus(); }
@@ -283,7 +316,7 @@
     if (cat === S.cat) return;
     S.cat = cat;
     Array.prototype.forEach.call(catsEl.children, function (c) { c.classList.toggle('on', c.dataset.cat === cat); });
-    mainEl.scrollTop = 0; draw(); onEnter(cat);
+    mainEl.scrollTop = 0; lastHtml = ''; pageEl.innerHTML = ''; draw(); onEnter(cat);
   }
   function catFocus() { var c = catsEl.querySelector('[data-cat="' + S.cat + '"]'); if (c) c.focus(); }
 
@@ -322,25 +355,33 @@
     keep.push(call(WIFI + 'getstatus', { subscribe: true }, function (j) {
       if (j.returnValue === false) return;
       S.wifi.on = j.status !== 'serviceDisabled';
-      var n = j.networkInfo; S.wifi.ssid = n && n.connectState === 'ipConfigured' ? n.ssid : (n && n.ssid) || '';
+      var n = j.networkInfo; S.wifi.ssid = n && n.connectState === 'ipConfigured' ? n.ssid : '';
+      if (joining && S.wifi.ssid === joining.ssid) joined();
       if (j.ipInfo) { S.wifi.ip = j.ipInfo.ip || S.wifi.ip; S.wifi.gateway = j.ipInfo.gateway || ''; S.wifi.dns = (j.ipInfo.dns || [])[0] || ''; }
       if (!S.wifi.on) S.wifi.ssid = '';
-      if (S.wifi.on && !S.wifi.list.length && !S.wifi.scanning && S.cat === 'network') wifiScan();
+      if (S.wifi.on && !S.wifi.list.length && !S.wifi.scanning && !joining && S.cat === 'network') wifiScan(true);
       draw();
     }));
     keep.push(call('luna://com.webos.service.connectionmanager/getStatus', { subscribe: true }, function (j) {
       var w = j.wifi; if (!w) return;
-      if (w.state === 'connected') { S.wifi.ip = w.ipAddress || ''; S.wifi.gateway = w.gateway || ''; S.wifi.dns = w.dns1 || ''; S.wifi.ssid = w.ssid || S.wifi.ssid; }
+      if (w.state === 'connected') { S.wifi.ip = w.ipAddress || ''; S.wifi.gateway = w.gateway || ''; S.wifi.dns = w.dns1 || ''; S.wifi.ssid = w.ssid || S.wifi.ssid;
+        if (joining && S.wifi.ssid === joining.ssid) joined(); }
       else { S.wifi.ip = ''; }
       draw();
     }));
   }
-  var scanT;
-  function wifiScan() {
+  var scanT, joining = null;
+  /* shown: the person asked for it (or the list is empty), so say "Searching…". The timed
+     searches run quietly and keep the rows in place, so the list does not jump around. */
+  function wifiScan(shown) {
     if (!S.wifi.on) return;
-    S.wifi.scanning = true; draw();
+    clearTimeout(scanT); scanT = setTimeout(function () { if (S.cat === 'network') wifiScan(); }, 30000);
+    if (joining || S.wifi.busy) return;       // a search while joining makes the join fail
+    S.wifi.busy = true;
+    if (shown || !S.wifi.list.length) { S.wifi.scanning = true; draw(); }
     call(WIFI + 'findnetworks', {}, function (j) {
-      S.wifi.scanning = false;
+      S.wifi.scanning = false; S.wifi.busy = false;
+      var order = {}; S.wifi.list.forEach(function (n, i) { order[n.ssid] = i; });
       S.wifi.err = j.returnValue === false ? (j.errorText || 'error ' + j.errorCode) : '';
       if (j.foundNetworks) {
         var seen = {};
@@ -348,30 +389,65 @@
           ssid: n.ssid, displayName: n.displayName, bars: n.signalBars || 0, level: n.signalLevel || 0, profileId: n.profileId,
           secure: (n.availableSecurityTypes || []).some(function (t) { return t !== 'none' && t !== 'wps'; }), state: n.connectState };
         }).filter(function (n) { if (!n.ssid || seen[n.ssid]) return false; seen[n.ssid] = 1; return true; })
-          .sort(function (a, b) { return b.level - a.level; });
+          .sort(function (a, b) {               // known networks keep their place, new ones go below
+            var x = a.ssid in order, y = b.ssid in order;
+            return x && y ? order[a.ssid] - order[b.ssid] : x ? -1 : y ? 1 : b.level - a.level;
+          });
       }
       draw();
     });
-    clearTimeout(scanT); scanT = setTimeout(function () { if (S.cat === 'network') wifiScan(); }, 20000);
+  }
+  function joined() {
+    clearTimeout(joining.t); toast('Connected to ' + joining.ssid); joining = null; draw();
   }
   function wifiJoin(ssid) {
     var n = S.wifi.list.filter(function (x) { return x.ssid === ssid; })[0]; if (!n) return;
     function go(pass) {
       toast('Connecting to ' + ssid + '…');
       var p = n.profileId ? { profileId: n.profileId } : n.secure ? { ssid: ssid, security: { securityType: 'psk', simpleSecurity: { passKey: pass } } } : { ssid: ssid };
-      call(WIFI + 'connect', p, function (j) { if (j.returnValue === false) toast('Could not connect' + (j.errorText ? ': ' + j.errorText : '')); });
+      /* The reply often says "failed" (a timeout, or a search still running) while the PS4 goes
+         on to join. So the answer is what Wi-Fi reports next; give up only after 40 seconds. */
+      if (joining) clearTimeout(joining.t);
+      var err = '';
+      joining = { ssid: ssid, t: setTimeout(function () {
+        if (!joining || S.wifi.ssid === ssid) return;
+        joining = null; draw(); toast('Could not connect to ' + ssid + (err ? ': ' + err : ''));
+      }, 40000) };
+      draw();
+      call(WIFI + 'connect', p, function (j) {
+        if (j.returnValue === false) err = j.errorText || '';
+        if (/password|passkey|invalid|auth/i.test(err) && joining && joining.ssid === ssid) {
+          clearTimeout(joining.t); joining = null; draw(); toast('Could not connect: ' + err);
+        }
+      });
     }
     if (n.secure && !n.profileId) openModal({ title: ssid, sub: 'Enter the Wi-Fi password.', input: { password: true, placeholder: 'Password' },
       buttons: [{ label: 'Cancel' }, { label: 'Connect', primary: true, run: function (v) { if (v.length < 8) toast('Wi-Fi passwords are at least 8 characters'); else go(v); } }] });
     else go('');
   }
   function wifiForget() {
-    var ssid = S.wifi.ssid;
-    openModal({ title: 'Forget ' + ssid + '?', sub: 'The PS4 disconnects and forgets the password.', buttons: [{ label: 'Cancel' }, { label: 'Forget', primary: true, run: function () {
-      call(WIFI + 'getprofilelist', {}, function (j) {
-        var p = (j.profileList || []).filter(function (x) { return x.wifiProfile && x.wifiProfile.ssid === ssid; })[0];
-        if (p) call(WIFI + 'deleteprofile', { profileId: p.profileId }, function () { toast('Forgot ' + ssid); });
-        else call(WIFI + 'setstate', { state: 'disabled' }, function () { setTimeout(function () { call(WIFI + 'setstate', { state: 'enabled' }); }, 1500); toast('Disconnected from ' + ssid); });
+    var shown = S.wifi.ssid;
+    openModal({ title: 'Forget ' + shown + '?', sub: 'The PS4 disconnects and forgets the password.', buttons: [{ label: 'Cancel' }, { label: 'Forget', primary: true, run: function () {
+      // Ask Wi-Fi which network is in use now, then delete its saved profile. Deleting the
+      // profile also disconnects. (Switching Wi-Fi off and on, as before, only reconnected.)
+      call(WIFI + 'getstatus', {}, function (st) {
+        var now = st.networkInfo || {}, names = [shown, now.ssid, now.displayName].filter(Boolean);
+        call(WIFI + 'getprofilelist', {}, function (j) {
+          var hits = (j.profileList || []).filter(function (x) { return x.wifiProfile && names.indexOf(x.wifiProfile.ssid) >= 0; });
+          if (!hits.length && now.profileId) hits = [{ wifiProfile: { profileId: now.profileId, ssid: shown } }];
+          console.log('ps4-settings forget ' + JSON.stringify({ names: names, status: now, profiles: j }));
+          if (!hits.length) { toast('Could not find the saved network ' + shown); return; }
+          var left = hits.length, bad = '';
+          hits.forEach(function (h) {
+            call(WIFI + 'deleteprofile', { profileId: h.wifiProfile.profileId }, function (r) {
+              console.log('ps4-settings deleteprofile ' + JSON.stringify(r));
+              if (r.returnValue === false) bad = r.errorText || 'error';
+              if (--left) return;
+              if (bad) { toast('Could not forget ' + shown + ': ' + bad); return; }
+              S.wifi.ssid = ''; S.wifi.ip = ''; draw(); toast('Forgot ' + shown);
+            });
+          });
+        });
       });
     } }] });
   }
@@ -512,7 +588,7 @@
     switch (name) {
       case 'wifi-toggle': S.wifi.on = !S.wifi.on; draw();
         call(WIFI + 'setstate', { state: S.wifi.on ? 'enabled' : 'disabled' }, function (j) { if (j.returnValue === false) { S.wifi.on = !S.wifi.on; draw(); } else if (S.wifi.on) setTimeout(wifiScan, 2500); }); break;
-      case 'wifi-scan': wifiScan(); break;
+      case 'wifi-scan': wifiScan(true); break;
       case 'wifi-join': wifiJoin(arg); break;
       case 'wifi-forget': wifiForget(); break;
       case 'bt-toggle': S.bt.on = !S.bt.on; draw(); call(BT + 'adapter/setState', { powered: S.bt.on }, function (j) { if (j.returnValue === false) { S.bt.on = !S.bt.on; draw(); } else if (S.bt.on) setTimeout(btScan, 1500); }); break;
@@ -533,7 +609,7 @@
     }
   }
   function onEnter(cat) {
-    if (cat === 'network') wifiScan();
+    if (cat === 'network') wifiScan(true);
     if (cat === 'bluetooth') btScan();
     if (cat === 'sound') soundStatus();
   }
@@ -619,11 +695,17 @@
     if (dir) { e.preventDefault(); move(dir); return; }
     if (k === 34 || k === 33) { e.preventDefault(); var box = modal ? cardEl.querySelector('.opts') : mainEl; if (box) box.scrollTop += (k === 34 ? 1 : -1) * box.clientHeight * 0.8; }
   });
-  document.addEventListener('webOSRelaunch', function () { closeModalQuiet(); catFocus(); });
+  document.addEventListener('webOSRelaunch', function () {
+    // With handlesRelaunch the app has to come to the front itself; without this it stays in
+    // the background and the app manager gives up ("relaunching ==> launching"), so Settings
+    // seemed not to open.
+    try { if (window.webOSSystem && webOSSystem.activate) webOSSystem.activate(); else if (window.PalmSystem && PalmSystem.activate) PalmSystem.activate(); } catch (e) {}
+    closeModalQuiet(); catFocus();
+  });
 
   /* ---------- start ---------- */
   drawCats();
-  pageEl.innerHTML = PAGES[S.cat]();
+  pageEl.innerHTML = lastHtml = PAGES[S.cat]();
   catFocus();
   try { wifiStatus(); btStatus(); soundStatus(); prefsStatus(); } catch (e) { /* outside webOS */ }
   onEnter(S.cat);
