@@ -10,12 +10,12 @@ Circle press is Back, which sends many apps to the background before the second 
 """
 import json
 import os
+import select
 import subprocess
 import time
 
 AM = 'luna://com.webos.service.applicationmanager/'
-POLL = 0.8      # seconds between checks
-SETTLE = 1.2    # seconds with nothing in front before home is launched
+SETTLE = 0.3    # seconds with nothing in front before home is launched
 STATE = '/tmp/ps4-foreground'
 
 
@@ -38,28 +38,49 @@ def luna(method, params):
         return None
 
 
-def main():
-    last = ''
-    empty_since = None
-    while True:
-        reply = luna('getForegroundAppInfo', {})
-        if reply is not None:
-            app = reply.get('appId', '')
-            if app:
-                if app != last or empty_since:
-                    remember(app, None)
-                last, empty_since = app, None
-            elif last:
-                # An app was in front and now nothing is. Wait a moment, since switching
-                # between two apps can pass through "nothing" briefly.
-                if not empty_since:
+def watch():
+    """Follows the app in front as webOS reports each change (no polling delay)."""
+    p = subprocess.Popen(['luna-send', '-i', AM + 'getForegroundAppInfo', '{"subscribe":true}'],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, bufsize=1)
+    last, empty_since = '', None
+    try:
+        while True:
+            wait = None if empty_since is None else max(0.0, SETTLE - (time.monotonic() - empty_since))
+            ready, _, _ = select.select([p.stdout], [], [], wait)
+            if ready:
+                line = p.stdout.readline()
+                if not line:
+                    return                          # luna-send ended: start again
+                try:
+                    reply = json.loads(line)
+                except ValueError:
+                    continue
+                if 'appId' not in reply:
+                    continue
+                app = reply.get('appId', '')
+                if app:
+                    if app != last or empty_since:
+                        remember(app, None)
+                    last, empty_since = app, None
+                elif last and empty_since is None:
+                    # An app was in front and now nothing is. Wait a moment, since switching
+                    # between two apps can pass through "nothing" briefly.
                     empty_since = time.monotonic()
                     remember(last, time.time())
-                if time.monotonic() - empty_since >= SETTLE:
-                    print('%s closed, showing home' % last, flush=True)
-                    luna('launch', {'id': 'com.webos.app.home', 'params': {'displayAffinity': 0}})
-                    last, empty_since = '', None
-        time.sleep(POLL)
+            elif empty_since is not None:
+                print('%s closed, showing home' % last, flush=True)
+                luna('launch', {'id': 'com.webos.app.home', 'params': {'displayAffinity': 0}})
+                last, empty_since = '', None
+    finally:
+        p.kill()
+        p.wait()
+
+
+def main():
+    while True:
+        watch()
+        time.sleep(1)
 
 
 if __name__ == '__main__':

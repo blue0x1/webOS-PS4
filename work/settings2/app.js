@@ -234,6 +234,7 @@
     return out;
   };
 
+  var VERSION = '1.0.1';   // webOS for PS4 release; raise it with each new image
   PAGES.system = function () {
     var i = S.info, out = head('System', 'About this PS4.');
     out += list([
@@ -241,6 +242,7 @@
     ]);
     out += group('About');
     out += list([
+      row({ t: 'Version', right: 'webOS for PS4 ' + VERSION }),
       row({ t: 'Software', right: esc(i.os || 'webOS OSE') }),
       row({ t: 'Hardware', right: 'PlayStation 4' }),
       row({ t: 'IP address', right: esc(S.wifi.ip || '—') }),

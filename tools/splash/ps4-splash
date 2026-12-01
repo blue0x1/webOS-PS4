@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+# Copyright (C) 2026 Chokri Hammedi (blue0x1) <https://github.com/blue0x1>
+# Shows the webOS image on the TV while the PS4 starts, turns off or restarts, in place
+# of Linux text: the console is put in graphics mode (no text drawn) and the image is
+# written to the framebuffer.
+#   ps4-splash          draw it once (start)
+#   ps4-splash --stop   draw it a few times while the screen hands back from webOS
+import fcntl, gzip, mmap, os, struct, sys, time
+
+IMG = "/usr/share/ps4-splash/webos-splash.bgra.gz"
+KDSETMODE, KD_GRAPHICS = 0x4B3A, 1
+
+
+def quiet():
+    try:
+        with open("/proc/sys/kernel/printk", "w") as f:
+            f.write("1")
+    except OSError:
+        pass
+    for tty in ("/dev/tty0", "/dev/tty1", "/dev/console"):
+        try:
+            fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
+        except OSError:
+            continue
+        try:
+            os.write(fd, b"\033[?25l\033[2J")
+            fcntl.ioctl(fd, KDSETMODE, KD_GRAPHICS)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def sysfs(name, default):
+    try:
+        with open("/sys/class/graphics/fb0/" + name) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def draw(data):
+    iw, ih = struct.unpack_from("<II", data)
+    vw, vh = (int(v) for v in sysfs("virtual_size", "1920,1080").split(","))
+    stride = int(sysfs("stride", str(vw * 4)))
+    if sysfs("bits_per_pixel", "32") != "32":
+        return
+    fd = os.open("/dev/fb0", os.O_RDWR)
+    try:
+        fb = mmap.mmap(fd, stride * vh)
+        fb[:] = bytes(stride * vh)
+        w, h = min(iw, vw), min(ih, vh)
+        sx, sy = (iw - w) // 2, (ih - h) // 2      # crop a bigger image
+        dx, dy = (vw - w) // 2, (vh - h) // 2      # centre a smaller one
+        for y in range(h):
+            s = 8 + ((sy + y) * iw + sx) * 4
+            d = (dy + y) * stride + dx * 4
+            fb[d:d + w * 4] = data[s:s + w * 4]
+        fb.close()
+    finally:
+        os.close(fd)
+
+
+def main():
+    quiet()
+    try:
+        with gzip.open(IMG) as f:
+            data = f.read()
+    except OSError:
+        return
+    for i in range(6 if "--stop" in sys.argv else 1):
+        if i:
+            time.sleep(0.25)
+            quiet()
+        try:
+            draw(data)
+        except OSError:
+            pass
+
+
+main()

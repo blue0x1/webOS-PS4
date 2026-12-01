@@ -1,0 +1,19 @@
+# Copyright (C) 2026 Chokri Hammedi (blue0x1) <https://github.com/blue0x1>
+# The webOS image on the TV from the first moment of start until webOS draws its own
+# screen, and again when it turns off or restarts (stopped after surface-manager).
+[Unit]
+Description=webOS image while starting and turning off
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=sysinit.target surface-manager-daemon.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ps4-splash
+ExecStop=/usr/sbin/ps4-splash --stop
+TimeoutStopSec=5
+
+[Install]
+WantedBy=sysinit.target

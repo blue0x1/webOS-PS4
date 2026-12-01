@@ -33,6 +33,11 @@
   var COLORS = { 'com.ps4.store': '#4677ee', 'com.palm.app.settings': '#3552c9', 'com.webos.app.enactbrowser': '#b06a36',
     'com.webos.app.test.youtube': '#e8231d', 'com.webos.app.videocall': '#f07a14', 'com.webos.app.camera': '#4f7fe8',
     'com.webos.app.videoplayer': '#4f7fe8', 'com.gabrielecirulli.app2048.webos': '#e8875a', 'com.webos.app.mediagallery': '#8b72c9' };
+  // Sharp vector icons for the built-in apps (their own icons are 80-130 px and look soft on a TV).
+  var ICONS = { 'com.ps4.store': 'store', 'com.palm.app.settings': 'settings', 'com.webos.app.enactbrowser': 'browser',
+    'com.webos.app.test.youtube': 'tube', 'com.webos.app.videocall': 'videocall', 'com.webos.app.camera': 'camera',
+    'com.webos.app.videoplayer': 'video', 'com.webos.app.mediagallery': 'gallery', 'com.webos.app.mediaviewer': 'image',
+    'com.webos.app.imageviewer': 'image' };
   var ORDER = ['com.ps4.store', 'com.webos.app.test.youtube', 'com.webos.app.enactbrowser', 'com.webos.app.mediagallery',
     'com.webos.app.videoplayer', 'com.palm.app.settings'];
 
@@ -133,7 +138,7 @@
 
   function toApps(points) {
     return points.filter(function (l) { return !hidden(l.id); }).map(function (l) {
-      return { id: l.id, title: NAMES[l.id] || l.title, icon: l.largeIcon || l.icon, bgColor: l.bgColor,
+      return { id: l.id, title: NAMES[l.id] || l.title, icon: ICONS[l.id] ? 'icons/' + ICONS[l.id] + '.svg' : (l.largeIcon || l.icon), bgColor: l.bgColor,
         removable: l.removable, vendor: l.vendor, version: l.version };
     });
   }
@@ -180,8 +185,9 @@
       colorOf(app, function (c) { $('art').style.setProperty('--c', c); });
       var next = logos[1 - front], old = logos[front];
       next.onload = function () {
-        // Small icons look soft when blown up: show them at most 1.8 times their own size.
-        var size = Math.max(200, Math.min(360, (next.naturalWidth || 360) * 1.8));
+        // Vector icons stay sharp at any size; small bitmaps look soft when blown up,
+        // so show those at most 1.5 times their own size.
+        var size = /\.svg$/.test(next.src) ? 360 : Math.max(120, Math.min(360, (next.naturalWidth || 240) * 1.5));
         next.style.width = next.style.height = size + 'px';
         next.style.right = (450 - size / 2) + 'px'; next.style.top = (380 - size / 2) + 'px';
         next.classList.add('on'); old.classList.remove('on');
