@@ -7,7 +7,8 @@ Puts in: the Mesa from scripts/build-mesa-webos.sh (4-engine fix), the start/tur
 of the archive), 1920x1080 at 60 Hz, no systemd status text, the home screen (work/home),
 Settings (work/settings2), tools/ps4-home-watch, YouTube in TV mode (tools/youtube), and
 /ilib + /locale for Enact store apps (they read file:///ilib/locale/ilibmanifest.json; when
-webOS blocks it the app crashes at start and shows nothing).
+webOS blocks it the app crashes at start and shows nothing). SSH is off: dropbear ran at every
+start with -B (root with no password), open to anyone on the network.
 
   python3 tools/update-rootfs.py <released .tar.xz> <new .tar.xz> out/ps4-mesa-webos.tar.xz tools/splash
 """
@@ -65,7 +66,7 @@ for m in T:
         assert 'size=9\n' in t, 'security policy changed'
         data = t.replace('size=9\n', '10/path=/ilib/\n11/path=/locale/\nsize=11\n', 1).encode()
         m.size = len(data); hits.append(n)
-    elif b in add:
+    elif b in add or b == 'usr/lib/systemd/system/webos-rbd.target.wants/dropbear.service':
         continue
     out.addfile(m, io.BytesIO(data) if data is not None else None)
 d = tarfile.TarInfo(prefix + HA + 'icons'); d.type = tarfile.DIRTYPE; d.mode = 0o755; d.mtime = int(time.time()); out.addfile(d)
