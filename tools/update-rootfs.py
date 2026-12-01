@@ -5,7 +5,9 @@
 Puts in: the Mesa from scripts/build-mesa-webos.sh (4-engine fix), the start/turn-off image
 (tools/splash), the Multiboot menu name, logo and handover image (etc/ps4-distro/ at the start
 of the archive), 1920x1080 at 60 Hz, no systemd status text, the home screen (work/home),
-Settings (work/settings2), tools/ps4-home-watch and YouTube in TV mode (tools/youtube).
+Settings (work/settings2), tools/ps4-home-watch, YouTube in TV mode (tools/youtube), and
+/ilib + /locale for Enact store apps (they read file:///ilib/locale/ilibmanifest.json; when
+webOS blocks it the app crashes at start and shows nothing).
 
   python3 tools/update-rootfs.py <released .tar.xz> <new .tar.xz> out/ps4-mesa-webos.tar.xz tools/splash
 """
@@ -58,6 +60,11 @@ for m in T:
         m.size = len(data); hits.append(n)
     elif b == 'etc/systemd/system.conf.d/zz-ps4.conf':
         data = data.replace(b'ShowStatus=yes', b'ShowStatus=no'); m.size = len(data); hits.append(n)
+    elif b == 'etc/wam/security_policy.conf':
+        t = data.decode()
+        assert 'size=9\n' in t, 'security policy changed'
+        data = t.replace('size=9\n', '10/path=/ilib/\n11/path=/locale/\nsize=11\n', 1).encode()
+        m.size = len(data); hits.append(n)
     elif b in add:
         continue
     out.addfile(m, io.BytesIO(data) if data is not None else None)
@@ -67,5 +74,9 @@ for p, (d, mode) in add.items():
 ln = tarfile.TarInfo(prefix + 'etc/systemd/system/sysinit.target.wants/ps4-splash.service')
 ln.type = tarfile.SYMTYPE; ln.linkname = '/etc/systemd/system/ps4-splash.service'; ln.mtime = int(time.time())
 out.addfile(ln)
+ln = tarfile.TarInfo(prefix + 'ilib'); ln.type = tarfile.SYMTYPE; ln.linkname = 'usr/share/javascript/ilib'; ln.mtime = int(time.time())
+out.addfile(ln)
+d = tarfile.TarInfo(prefix + 'locale'); d.type = tarfile.DIRTYPE; d.mode = 0o755; d.mtime = int(time.time()); out.addfile(d)
+put(prefix + 'locale/ilibmanifest.json', b'{"files":[]}\n', 0o644, None)
 out.close(); xz.stdin.close(); xz.wait()
 print('prefix', repr(prefix)); print('\n'.join(hits))
