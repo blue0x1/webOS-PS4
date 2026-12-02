@@ -63,8 +63,12 @@
   function launch(id) {
     remember(id);
     // Display 0: webOS also lists a second, invisible display and may otherwise open apps there.
-    call(AM + 'launch', { id: id, params: { displayAffinity: 0 } });
-    setTimeout(render, 600);
+    call(AM + 'launch', { id: id, params: { displayAffinity: 0 } }, function (j) {
+      // An app that is already open counts as "in front" while home covers it, so webOS does not
+      // raise it again and home stayed on top. Step aside once the launch is accepted.
+      if (j.returnValue === false || id === 'com.webos.app.home') return;
+      try { if (window.webOSSystem && webOSSystem.hide) webOSSystem.hide(); else if (window.PalmSystem && PalmSystem.hide) PalmSystem.hide(); } catch (e) {}
+    });
   }
 
   /* ---------- colors ---------- */
@@ -112,6 +116,23 @@
     return t;
   }
 
+  /* Tiles are kept and only moved, so coming back home does not reload every icon and color
+     (that showed as flicker). A tile is made again only when its app's name or icon changes. */
+  var tiles = {};
+  function place(box, kind, list) {
+    var want = list.map(function (app) {
+      var k = kind + ':' + app.id, sig = app.title + '|' + app.icon, t = tiles[k];
+      if (!t || t.sig !== sig) { t = tiles[k] = { el: tile(app), sig: sig }; }
+      return t.el;
+    });
+    var same = box.children.length === want.length && want.every(function (el, i) { return box.children[i] === el; });
+    if (same) return;
+    var keepFocus = document.activeElement;
+    want.forEach(function (el, i) { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+    while (box.children.length > want.length) box.removeChild(box.lastChild);
+    if (keepFocus && keepFocus !== document.activeElement && box.contains(keepFocus)) keepFocus.focus({ preventScroll: true });
+  }
+
   function render() {
     var focusedId = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.id : null;
     var inRecent = document.activeElement && document.activeElement.parentNode === $('recent');
@@ -124,11 +145,9 @@
     recent = recent.slice(0, 8);
     $('recent-title').textContent = history().length ? 'Recently used' : 'Your apps';
 
-    var row = $('recent'); row.innerHTML = '';
-    recent.forEach(function (id) { row.appendChild(tile(byId[id])); });
-    var grid = $('all'); grid.innerHTML = '';
-    apps.slice().sort(function (a, b) { return a.title.localeCompare(b.title); })
-      .forEach(function (a) { grid.appendChild(tile(a)); });
+    var row = $('recent'), grid = $('all');
+    place(row, 'r', recent.map(function (id) { return byId[id]; }));
+    place(grid, 'a', apps.slice().sort(function (a, b) { return a.title.localeCompare(b.title); }));
     $('all-count').textContent = apps.length + ' installed';
 
     var again = focusedId && document.querySelector((inRecent ? '#recent' : '#all') + ' [data-id="' + focusedId + '"]');

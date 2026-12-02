@@ -240,7 +240,7 @@
     return out;
   };
 
-  var VERSION = '1.0.1';   // webOS for PS4 release; raise it with each new image
+  var VERSION = '1.0.2';   // webOS for PS4 release; raise it with each new image
   PAGES.system = function () {
     var i = S.info, out = head('System', 'About this PS4.');
     out += list([
