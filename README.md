@@ -1,6 +1,13 @@
+![webOS & PS4](assets/webos.jpeg)
+
 <h1 align="center">webOS for PS4</h1>
 
-![webOS & PS4](assets/webos.jpeg)
+<p align="center">
+  <a href="https://github.com/blue0x1/webOS-PS4/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/blue0x1/webOS-PS4/total?label=downloads"></a>
+  <a href="https://github.com/blue0x1/webOS-PS4/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/blue0x1/webOS-PS4?style=flat"></a>
+  <img alt="webOS OSE 2.28" src="https://img.shields.io/badge/webOS-OSE%202.28-a50034">
+  <img alt="PS4" src="https://img.shields.io/badge/PS4-Multiboot-003791">
+</p>
 
 webOS OSE 2.28 (LG's open-source TV system) for the PS4, as a system for [PS4 Multiboot](https://github.com/blue0x1/ps4-multiboot).
 
