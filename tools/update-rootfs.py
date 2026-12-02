@@ -8,7 +8,10 @@ of the archive), 1920x1080 at 60 Hz, no systemd status text, the home screen (wo
 Settings (work/settings2), tools/ps4-home-watch, YouTube in TV mode (tools/youtube), and
 /ilib + /locale for Enact store apps (they read file:///ilib/locale/ilibmanifest.json; when
 webOS blocks it the app crashes at start and shows nothing). SSH is off: dropbear ran at every
-start with -B (root with no password), open to anyone on the network.
+start with -B (root with no password), open to anyone on the network. Updates from Settings:
+tools/ps4-update, tools/ps4-prefs and /etc/webos-ps4-version (the version in work/settings2/app.js).
+Bluetooth: tools/bluetooth/ps4-pad-pair (no endless controller search) and ps4-bt-watchdog.
+Writes <new .tar.xz>.paths: every path it put in or changed, for tools/make-update.py.
 
   python3 tools/update-rootfs.py <released .tar.xz> <new .tar.xz> out/ps4-mesa-webos.tar.xz tools/splash
 """
@@ -27,6 +30,16 @@ add['usr/palm/applications/com.palm.app.settings/app.js'] = (open(os.path.join(H
 add['usr/sbin/ps4-home-watch'] = (open(os.path.join(H, '..', '..', 'tools', 'ps4-home-watch'), 'rb').read(), 0o755)
 add['usr/palm/applications/com.webos.app.test.youtube/index.html'] = (open(os.path.join(H, '..', '..', 'tools', 'youtube', 'index.html'), 'rb').read(), 0o644)
 add[HA + 'app.js'] = (open(H + '/app.js', 'rb').read(), 0o644)
+import re
+TOOLS = os.path.join(H, '..', '..', 'tools')
+SA = 'usr/palm/applications/com.palm.app.settings/'
+add[SA + 'style.css'] = (open(os.path.join(H, '..', 'settings2', 'style.css'), 'rb').read(), 0o644)
+add['usr/sbin/ps4-update'] = (open(os.path.join(TOOLS, 'ps4-update'), 'rb').read(), 0o755)
+add['usr/sbin/ps4-prefs'] = (open(os.path.join(TOOLS, 'ps4-prefs'), 'rb').read(), 0o755)
+add['usr/sbin/ps4-pad-pair'] = (open(os.path.join(TOOLS, 'bluetooth', 'ps4-pad-pair'), 'rb').read(), 0o755)
+add['usr/sbin/ps4-bt-watchdog'] = (open(os.path.join(TOOLS, 'bluetooth', 'ps4-bt-watchdog'), 'rb').read(), 0o755)
+VERSION = re.search(r"var VERSION = '([0-9.]+)'", add[SA + 'app.js'][0].decode()).group(1)
+add['etc/webos-ps4-version'] = ((VERSION + '\n').encode(), 0o644)
 for i in sorted(os.listdir(H + '/icons')):
     add[HA + 'icons/' + i] = (open(H + '/icons/' + i, 'rb').read(), 0o644)
 xz = subprocess.Popen(['xz', '-T0', '-6'], stdin=subprocess.PIPE, stdout=open(dst, 'wb'))
@@ -75,9 +88,15 @@ for p, (d, mode) in add.items():
 ln = tarfile.TarInfo(prefix + 'etc/systemd/system/sysinit.target.wants/ps4-splash.service')
 ln.type = tarfile.SYMTYPE; ln.linkname = '/etc/systemd/system/ps4-splash.service'; ln.mtime = int(time.time())
 out.addfile(ln)
+ln = tarfile.TarInfo(prefix + SA + 'update-status.json'); ln.type = tarfile.SYMTYPE; ln.linkname = '/run/ps4-update/status.json'; ln.mtime = int(time.time())
+out.addfile(ln)
 ln = tarfile.TarInfo(prefix + 'ilib'); ln.type = tarfile.SYMTYPE; ln.linkname = 'usr/share/javascript/ilib'; ln.mtime = int(time.time())
 out.addfile(ln)
 d = tarfile.TarInfo(prefix + 'locale'); d.type = tarfile.DIRTYPE; d.mode = 0o755; d.mtime = int(time.time()); out.addfile(d)
 put(prefix + 'locale/ilibmanifest.json', b'{"files":[]}\n', 0o644, None)
 out.close(); xz.stdin.close(); xz.wait()
-print('prefix', repr(prefix)); print('\n'.join(hits))
+LINKS = ['etc/systemd/system/sysinit.target.wants/ps4-splash.service', SA + 'update-status.json', 'ilib']
+paths = sorted(set([h.lstrip('./') for h in hits] + LINKS + ['locale/ilibmanifest.json', 'etc/ps4-distro/name',
+                                                            'etc/ps4-distro/logo.rgba', 'etc/ps4-distro/splash.bgra.gz']))
+open(dst + '.paths', 'w').write('version ' + VERSION + '\n' + '\n'.join(paths) + '\n')
+print('prefix', repr(prefix)); print('version', VERSION); print('\n'.join(hits))

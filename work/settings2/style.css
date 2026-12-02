@@ -94,3 +94,7 @@ button.row:focus::after { content: ""; position: absolute; inset: 0; border-radi
 
 #toast { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); z-index: 20; padding: 22px 40px; border-radius: 40px;
   background: #fff; color: #0b0c10; font-size: 24px; font-weight: 500; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+/* Software update: small button-like label at the end of a row */
+.tag { display: inline-block; padding: 8px 22px; border-radius: 22px; font-size: 21px; font-weight: 600;
+  background: rgba(255, 255, 255, .14); color: #f5f6fa; }
+.tag.on { background: #fff; color: #0b0c10; }

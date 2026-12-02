@@ -241,14 +241,52 @@
   };
 
   var VERSION = '1.0.2';   // webOS for PS4 release; raise it with each new image
+  /* ---------- software update (ps4-update, started through ps4-prefs) ---------- */
+  var U = {}, updPoll = null, updAsked = 0;
+  function updRead() {
+    var x = new XMLHttpRequest();
+    x.onload = function () { try { var j = JSON.parse(x.responseText); if (JSON.stringify(j) !== JSON.stringify(U)) { U = j; draw(); } } catch (e) {} };
+    try { x.open('GET', 'update-status.json?' + Date.now()); x.send(); } catch (e) {}
+  }
+  function updWatch(on) {
+    clearInterval(updPoll); updPoll = null;
+    if (on) { updRead(); updPoll = setInterval(updRead, 1000); }
+  }
+  function updBusy() { return U.state === 'checking' || U.state === 'downloading' || U.state === 'installing'; }
+  function updateRows() {
+    var r = [], st = U.state;
+    if (st === 'checking') r.push(row({ icon: 'scan', t: 'Checking for updates…' }));
+    else if (st === 'downloading') r.push(row({ icon: 'scan', t: 'Downloading ' + esc(U.step) + '…', right: (U.percent || 0) + '%' }));
+    else if (st === 'installing') r.push(row({ icon: 'scan', t: esc(/^\d/.test(U.step || '') ? 'Installing ' + U.step + '…' : (U.step || 'Installing') + '…') }));
+    else if (st === 'available') r.push(row({ icon: 'scan', t: 'Version ' + esc(U.newest) + ' is ready', s: 'Updates from GitHub, keeps your apps and settings', good: true,
+      act: 'upd-install', key: 'upd-install', right: '<span class="tag on">Update</span>' }));
+    else if (st === 'done' && U.restart === 'reboot') r.push(row({ icon: 'scan', t: esc(U.message || 'Updated'), good: true,
+      act: 'upd-reboot', key: 'upd-done', right: '<span class="tag on">Restart</span>' }));
+    else if (st === 'done') r.push(row({ icon: 'scan', t: esc(U.message || 'Updated'), s: 'Check for updates', good: true,
+      act: 'upd-check', key: 'upd-check', right: ic('chev') }));
+    else if (st === 'error') r.push(row({ icon: 'scan', t: 'Update failed', s: esc(U.error || ''), act: 'upd-check', key: 'upd-check', right: '<span class="tag">Try again</span>' }));
+    else r.push(row({ icon: 'scan', t: st === 'latest' ? 'webOS for PS4 is up to date' : 'Check for updates',
+      s: st === 'latest' ? 'Version ' + esc(U.installed || VERSION) : null, act: 'upd-check', key: 'upd-check', right: ic('chev') }));
+    if (st === 'available' && U.notes) r.push(row({ t: 'What\'s new', s: esc(U.notes.replace(/^Update:.*$/m, '').replace(/^#+.*$/mg, '').replace(/[#*`]/g, '').replace(/\s*\n\s*-\s*/g, ' · ').replace(/^\s*·\s*/, '').trim()).slice(0, 400) }));
+    if (U.rollback && !updBusy() && st !== 'available') r.push(row({ t: 'Roll back to ' + esc(U.rollback), s: 'Undo the last update', act: 'upd-rollback', key: 'upd-rollback', right: ic('chev') }));
+    return r;
+  }
+  function updCmd(c) {
+    if (updBusy()) return;
+    U = { state: c === 'update-check' ? 'checking' : 'installing', step: c === 'update-rollback' ? 'Rolling back' : U.newest, installed: U.installed, rollback: U.rollback };
+    draw(); sendCmd(c);
+  }
+
   PAGES.system = function () {
     var i = S.info, out = head('System', 'About this PS4.');
     out += list([
       row({ icon: 'system', t: 'Name', s: 'Shown to phones and other devices', act: 'rename', key: 'rename', right: val(S.deviceName || '—', true) })
     ]);
+    out += group('Software update');
+    out += list(updateRows());
     out += group('About');
     out += list([
-      row({ t: 'Version', right: 'webOS for PS4 ' + VERSION }),
+      row({ t: 'Version', right: 'webOS for PS4 ' + esc(U.installed || VERSION) }),
       row({ t: 'Software', right: esc(i.os || 'webOS OSE') }),
       row({ t: 'Hardware', right: 'PlayStation 4' }),
       row({ t: 'IP address', right: esc(S.wifi.ip || '—') }),
@@ -606,9 +644,18 @@
       case 'clock24': setPref({ timeFormat: S.prefs.timeFormat === 'HH24' ? 'HH12' : 'HH24' }); break;
       case 'tz': pickTimeZone(); break;
       case 'rename': rename(); break;
+      case 'upd-check': updCmd('update-check'); break;
+      case 'upd-install': updCmd('update-install'); break;
+      case 'upd-rollback':
+        openModal({ title: 'Roll back to ' + U.rollback + '?', sub: 'The files from before the last update are put back.',
+          buttons: [{ label: 'Cancel' }, { label: 'Roll back', primary: true, run: function () { updCmd('update-rollback'); } }] }); break;
+      case 'upd-reboot': sendCmd('reboot'); break;
     }
   }
   function onEnter(cat) {
+    updWatch(cat === 'system');
+    // Look for updates when System opens (at most every 10 minutes), unless one is running.
+    if (cat === 'system' && Date.now() - updAsked > 600000) { updAsked = Date.now(); setTimeout(function () { if (!updBusy() && !(U.state === 'done' && U.restart === 'reboot')) sendCmd('update-check'); }, 800); }
     if (cat === 'network') wifiScan(true);
     if (cat === 'bluetooth') btScan();
     if (cat === 'sound') soundStatus();

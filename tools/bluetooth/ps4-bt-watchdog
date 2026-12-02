@@ -63,12 +63,42 @@ def search_requested():
         return False
 
 
+BT_SERVICE = "webos-bluetooth-service"
+BT_SERVICE_MAX_MB = 600     # It uses about 30 MB; it grows with every Bluetooth search.
+
+
+def service_mb(name):
+    """Memory (MB) the program `name` uses now, or 0."""
+    for status in glob.glob("/proc/[0-9]*/status"):
+        try:
+            with open(status) as f:
+                text = f.read()
+        except OSError:
+            continue
+        if text.startswith("Name:\t" + name[:15] + "\n"):
+            for line in text.splitlines():
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) // 1024
+    return 0
+
+
 class Watchdog:
     def __init__(self):
         self.search_since = None
         self.dead_since = {}        # mac -> when Bluetooth called it connected with no input
 
     def check(self):
+        # A safety net: webOS's Bluetooth service keeps memory from every search. Grown too big,
+        # it leaves webOS too little to open apps, so it is started again (a few seconds).
+        mb = service_mb(BT_SERVICE)
+        if mb > BT_SERVICE_MAX_MB:
+            # It does not stop on SIGTERM for 90 s (the stop time limit), so it is killed and
+            # started again at once.
+            log(f"{BT_SERVICE} uses {mb} MB; starting it again")
+            run(["systemctl", "kill", "--signal=SIGKILL", BT_SERVICE], 10)
+            time.sleep(2)
+            run(["systemctl", "reset-failed", BT_SERVICE], 10)
+            run(["systemctl", "start", BT_SERVICE], 30)
         pads = bluetooth_pads()
         self.check_dead_links(pads)
         # A search nobody asked for keeps paired controllers from reconnecting. ps4-pad-pair

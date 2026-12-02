@@ -63,6 +63,10 @@ def command(c):
     elif cmd == 'pair':           # Look for new controllers for 60 seconds (ps4-pad-pair).
         os.makedirs('/run/ps4-pad-pair', exist_ok=True)
         write('/run/ps4-pad-pair/search-until', '%d\n' % (time.time() + 60))
+    elif cmd in ('update-check', 'update-install', 'update-rollback'):   # ps4-update, in the background
+        # In its own unit, so an update may restart this service without stopping itself.
+        subprocess.Popen(['systemd-run', '--collect', '--quiet', '/usr/sbin/ps4-update', cmd[7:]], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     elif cmd in ('bt-disconnect', 'bt-forget') and MAC.match(arg):
         subprocess.run(['bluetoothctl', 'disconnect' if cmd == 'bt-disconnect' else 'remove', arg],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)

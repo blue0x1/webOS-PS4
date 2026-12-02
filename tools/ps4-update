@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Chokri Hammedi (blue0x1) <https://github.com/blue0x1>
+"""webOS for PS4 updates from the GitHub releases of REPO (as in EmuFive).
+
+  ps4-update check       looks for newer releases
+  ps4-update install     installs every newer release in turn
+  ps4-update rollback    puts back the files from before the last update
+
+A release is tagged with its version (1.0.3) and has its update pack:
+  webos-ps4-update-1.0.3.tar          update.json  {"version", "restart": "apps"|"reboot"|"none",
+                                                    "remove": [paths]}
+                                      files.tar    new and changed files, paths from /
+                                      post.sh      run as root after the files are in (optional)
+  webos-ps4-update-1.0.3.tar.sha256   its SHA-256
+tools/make-update.py makes it. Settings asks for these through ps4-prefs (ps4Command
+update-check / update-install / update-rollback) and reads the progress from STATUS (linked
+into the Settings app folder). Drafts and pre-releases are skipped.
+"""
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+
+REPO = 'blue0x1/webOS-PS4'
+# Tests: another release list (a file:// URL works, with file:// downloads in it).
+API = os.environ.get('PS4_UPDATE_TEST_RELEASES') or 'https://api.github.com/repos/%s/releases?per_page=50' % REPO
+VERSION_FILE = '/etc/webos-ps4-version'
+STATE = '/var/lib/ps4-update'
+BACKUP = STATE + '/backup'
+WORK = '/media/internal/ps4-update'
+STATUS = '/run/ps4-update/status.json'
+AGENT = 'webos-ps4-updater'
+PARTS = {'update.json', 'files.tar', 'post.sh'}
+VER = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)$')
+
+
+class Failed(Exception):
+    pass
+
+
+def parse(text):
+    m = VER.match((text or '').strip())
+    return tuple(int(n) for n in m.groups()) if m else None
+
+
+def vname(v):
+    return '.'.join(str(n) for n in v)
+
+
+def installed():
+    try:
+        with open(VERSION_FILE) as f:
+            text = f.readline().strip()
+        if parse(text):
+            return text.lstrip('v')
+    except OSError:
+        pass
+    return '1.0.2'          # the first release with updates
+
+
+status_now = {}
+
+
+def write_status(**fields):
+    status_now.update(fields)
+    status_now['time'] = time.time()
+    os.makedirs(os.path.dirname(STATUS), mode=0o755, exist_ok=True)
+    tmp = STATUS + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(status_now, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, STATUS)
+
+
+def fetch(url, timeout=20):
+    req = urllib.request.Request(url, headers={'User-Agent': AGENT, 'Accept': 'application/vnd.github+json'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def releases():
+    """The newer releases that have an update pack, oldest first."""
+    now = parse(installed())
+    found = []
+    for r in json.loads(fetch(API).decode()):
+        if r.get('draft') or r.get('prerelease'):
+            continue
+        v = parse(r.get('tag_name'))
+        if not v or v <= now:
+            continue
+        assets = {a.get('name'): a.get('browser_download_url') for a in r.get('assets', [])}
+        pack = 'webos-ps4-update-%s.tar' % vname(v)
+        if pack in assets and pack + '.sha256' in assets:
+            found.append({'version': v, 'pack': assets[pack], 'sha256': assets[pack + '.sha256'],
+                          'notes': (r.get('body') or '').strip()})
+    return sorted(found, key=lambda r: r['version'])
+
+
+def backup_info():
+    try:
+        with open(BACKUP + '/info.json') as f:
+            info = json.load(f)
+        return info if info.get('from') else None
+    except (OSError, ValueError):
+        return None
+
+
+def base_status():
+    b = backup_info()
+    return {'installed': installed(), 'rollback': b and b.get('from')}
+
+
+def check():
+    write_status(state='checking', **base_status())
+    try:
+        new = releases()
+    except Exception as e:
+        write_status(state='error', error='Could not reach GitHub: %s' % (str(e) or 'error'))
+        return
+    if not new:
+        write_status(state='latest', newest=None, notes='', error='')
+        return
+    write_status(state='available', newest=vname(new[-1]['version']), count=len(new),
+                 notes=new[-1]['notes'], error='')
+
+
+def safe_rel(path):
+    rel = os.path.normpath(path)
+    if not rel or rel.startswith('/') or rel == '.' or '..' in rel.split('/'):
+        raise Failed('A bad path in the update: %s' % path)
+    return rel
+
+
+class Backup:
+    """The files an update changes, as they were. info.json is written last."""
+
+    def __init__(self, frm):
+        shutil.rmtree(BACKUP, ignore_errors=True)
+        os.makedirs(BACKUP + '/files', mode=0o755)
+        self.info = {'from': frm, 'to': None, 'restart': 'none', 'saved': [], 'created': []}
+
+    def save(self, rel):
+        if rel in self.info['saved']:
+            return
+        target = '/' + rel
+        if os.path.isdir(target) and not os.path.islink(target):
+            raise Failed('The update would replace a folder: /%s' % rel)
+        self.info['saved'].append(rel)
+        if os.path.lexists(target):
+            copy = os.path.join(BACKUP, 'files', rel)
+            os.makedirs(os.path.dirname(copy), exist_ok=True)
+            shutil.copy2(target, copy, follow_symlinks=False)
+        else:
+            self.info['created'].append(rel)
+
+    def write(self):
+        tmp = BACKUP + '/info.json.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(self.info, f, indent=1)
+        os.replace(tmp, BACKUP + '/info.json')
+
+
+def restore(info):
+    for rel in reversed(info.get('saved', [])):
+        target = '/' + rel
+        if rel in info.get('created', []):
+            if os.path.lexists(target) and not os.path.isdir(target):
+                os.remove(target)
+            continue
+        copy = os.path.join(BACKUP, 'files', rel)
+        if os.path.lexists(copy):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if os.path.lexists(target) and not os.path.isdir(target):
+                os.remove(target)
+            shutil.copy2(copy, target, follow_symlinks=False)
+    subprocess.run(['systemctl', 'daemon-reload'], capture_output=True)
+
+
+def download(url, dest, label):
+    req = urllib.request.Request(url, headers={'User-Agent': AGENT})
+    with urllib.request.urlopen(req, timeout=30) as r, open(dest, 'wb') as out:
+        total = int(r.headers.get('Content-Length') or 0)
+        done, last = 0, -1
+        while True:
+            chunk = r.read(256 * 1024)
+            if not chunk:
+                break
+            out.write(chunk)
+            done += len(chunk)
+            pct = int(done * 100 / total) if total else 0
+            if pct != last:
+                write_status(state='downloading', step=label, percent=pct)
+                last = pct
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def install_one(rel, backup):
+    v = vname(rel['version'])
+    shutil.rmtree(WORK, ignore_errors=True)
+    os.makedirs(WORK + '/pack')
+    pack = WORK + '/update.tar'
+    download(rel['pack'], pack, v)
+    want = fetch(rel['sha256']).decode().split()[0].lower()
+    if sha256(pack) != want:
+        raise Failed('The download of %s is damaged (SHA-256 does not match).' % v)
+    write_status(state='installing', step=v, percent=0)
+    with tarfile.open(pack) as tar:
+        for m in tar.getmembers():
+            part = os.path.normpath(m.name)
+            if not m.isfile() or part not in PARTS:
+                raise Failed('An unexpected file in the update: %s' % m.name)
+            m.name = part
+            tar.extract(m, WORK + '/pack', filter='data')
+    with open(WORK + '/pack/update.json') as f:
+        meta = json.load(f)
+    if parse(meta.get('version')) != rel['version']:
+        raise Failed('The update pack is for another version.')
+    if os.path.exists(WORK + '/pack/files.tar'):
+        with tarfile.open(WORK + '/pack/files.tar') as tar:
+            members = []
+            for m in tar.getmembers():
+                if m.isdir():
+                    continue
+                if not (m.isfile() or m.issym()):
+                    raise Failed('An unexpected file in the update: %s' % m.name)
+                m.name = safe_rel(m.name)
+                members.append(m)
+            for m in members:
+                backup.save(m.name)
+            backup.write()
+            for m in members:
+                target = '/' + m.name
+                if os.path.lexists(target) and not os.path.isdir(target):
+                    os.remove(target)
+                tar.extract(m, '/', filter='fully_trusted', set_attrs=True)
+    for p in meta.get('remove', []):
+        rel_p = safe_rel(p)
+        backup.save(rel_p)
+        if os.path.lexists('/' + rel_p) and not os.path.isdir('/' + rel_p):
+            os.remove('/' + rel_p)
+    backup.write()
+    if os.path.exists(WORK + '/pack/post.sh'):
+        r = subprocess.run(['sh', WORK + '/pack/post.sh'], capture_output=True, text=True)
+        if r.returncode:
+            raise Failed('The update script failed: %s' % (r.stderr.strip()[-200:] or r.returncode))
+    order = {'none': 0, 'apps': 1, 'reboot': 2}
+    if order.get(meta.get('restart'), 1) > order.get(backup.info['restart'], 0):
+        backup.info['restart'] = meta.get('restart', 'apps')
+    backup.save(VERSION_FILE.lstrip('/'))
+    with open(VERSION_FILE + '.new', 'w') as f:
+        f.write(v + '\n')
+    os.replace(VERSION_FILE + '.new', VERSION_FILE)
+    backup.info['to'] = v
+    backup.write()
+    subprocess.run(['systemctl', 'daemon-reload'], capture_output=True)
+
+
+def finish(restart, done_text):
+    if restart == 'reboot':
+        write_status(state='done', step='', percent=100, restart='reboot', message=done_text + ' Restart to finish.')
+        return
+    write_status(state='done', step='', percent=100, restart=restart, message=done_text)
+    if restart == 'apps':
+        time.sleep(2)               # let Settings show the message first
+        subprocess.run(['systemctl', 'restart', 'webapp-mgr'], capture_output=True)
+        time.sleep(6)
+        subprocess.run(['luna-send', '-n', '1', 'luna://com.webos.service.applicationmanager/launch',
+                        '{"id":"com.webos.app.home","params":{"displayAffinity":0}}'], capture_output=True)
+
+
+def install():
+    frm = installed()
+    write_status(state='checking', error='', message='', **base_status())
+    try:
+        new = releases()
+    except Exception as e:
+        write_status(state='error', error='Could not reach GitHub: %s' % (str(e) or 'error'))
+        return
+    if not new:
+        write_status(state='latest', **base_status())
+        return
+    backup = Backup(frm)
+    try:
+        for rel in new:
+            install_one(rel, backup)
+    except Exception as e:
+        write_status(state='installing', step='Undoing the update', percent=0)
+        restore(backup.info)
+        shutil.rmtree(BACKUP, ignore_errors=True)
+        write_status(state='error', error=str(e) or 'error', **base_status())
+        return
+    finally:
+        shutil.rmtree(WORK, ignore_errors=True)
+    write_status(**base_status())
+    finish(backup.info['restart'], 'Updated to %s.' % installed())
+
+
+def rollback():
+    info = backup_info()
+    if not info or not info.get('to'):
+        write_status(state='error', error='There is no update to roll back.', **base_status())
+        return
+    write_status(state='installing', step='Rolling back', percent=0)
+    restore(info)
+    shutil.rmtree(BACKUP, ignore_errors=True)
+    write_status(**base_status())
+    finish(info.get('restart', 'apps'), 'Back to %s.' % installed())
+
+
+def main():
+    action = sys.argv[1] if len(sys.argv) > 1 else 'check'
+    os.makedirs(STATE, exist_ok=True)
+    lock = open(STATE + '/lock', 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return                      # one is already running
+    {'check': check, 'install': install, 'rollback': rollback}.get(action, check)()
+
+
+if __name__ == '__main__':
+    main()

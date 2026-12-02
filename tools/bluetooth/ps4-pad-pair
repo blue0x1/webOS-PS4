@@ -4,9 +4,12 @@
 # (DualShock 4) or Create + PS (DualSense) until the light bar double-blinks.
 # A paired controller reconnects by itself when its PS button is pressed.
 #
-# It searches while no controller is connected over Bluetooth (its input
-# working), and for 60 seconds after "Pair a new controller" in Settings
-# (ps4-prefs, from the Settings app). While it searches, the PS4's Bluetooth (one chip with the
+# It searches for 60 seconds after "Pair a new controller" in Settings (ps4-prefs,
+# from the Settings app), and by itself only while no controller is paired yet,
+# in the first 10 minutes after start. Every search makes webOS's Bluetooth
+# service (webos-bluetooth-service) keep more memory: searching all the time
+# (as before, whenever no controller was connected over Bluetooth) grew it by
+# about 1 MB a second until webOS closed apps and would not open new ones. While it searches, the PS4's Bluetooth (one chip with the
 # Wi-Fi) answers a controller that reconnects late, so between searches it
 # waits 10 seconds while a paired controller is away: pressing PS gets in.
 # A paired controller answers a search only in pairing mode (SHARE + PS): it
@@ -55,6 +58,8 @@ fast_connectable() {
 }
 make_connectable
 checked=$(date +%s)
+started=$checked
+AUTO_SEARCH=600     # Seconds after start in which it searches by itself (no controller paired).
 
 # A pairing agent that stays registered for as long as this runs. Without one,
 # the controller pairs but no key is saved ("Bonded: no"), and BlueZ then
@@ -108,7 +113,9 @@ while :; do
         checked=$(date +%s)
         fast_connectable || { log "Bluetooth settings were reset; setting them again"; make_connectable; }
     fi
-    if ! search_requested && bluetooth_pad_connected; then
+    if ! search_requested && { bluetooth_pad_connected || [ "$(paired_controllers)" -gt 0 ] \
+            || [ $(( $(date +%s) - started )) -ge "$AUTO_SEARCH" ]; }; then
+        # Paired controllers connect back by themselves (PS button): no search needed.
         searching=""
         sleep 3
         continue
@@ -137,9 +144,5 @@ while :; do
         fi
         pair_controller "$mac"
     done
-    if ! search_requested && [ "$(paired_controllers)" -gt 0 ]; then
-        sleep 10        # Room for a paired controller to reconnect with its PS button.
-        continue
-    fi
-    sleep 2
+    sleep 10            # Between searches: room for a controller to connect.
 done
