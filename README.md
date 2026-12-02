@@ -11,6 +11,8 @@
 
 webOS OSE 2.28 (LG's open-source TV system) for the PS4, as a system for [PS4 Multiboot](https://github.com/blue0x1/ps4-multiboot).
 
+![webOS home screen on the PS4](assets/home.jpg)
+
 ## Features
 
 - **Home screen:** Home, Apps, Store and Settings tabs, a big card for the chosen app, and rows of your apps
