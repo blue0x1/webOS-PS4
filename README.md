@@ -17,7 +17,7 @@ webOS OSE 2.28 (LG's open-source TV system) for the PS4, as a system for [PS4 Mu
 
 - **Home screen:** Home, Apps, Store and Settings tabs, a big card for the chosen app, and rows of your apps
 - **Store:** installs apps from the PS4 Store and the webOS Homebrew Channel
-- **Apps:** YouTube, Jellyfin, Web Browser, Media Gallery, Video Player, Camera, Video Call, 2048
+- **Apps:** YouTube, Jellyfin, Web Browser, Media Gallery, Video Player
 - **Controller:** the DualShock 4 works as a TV remote: stick moves the cursor, D-pad moves the highlight, Cross is OK, Circle is Back, PS button goes home, Circle twice closes the app
 - **Pairing:** plug the DualShock 4 in once by USB, then the PS button connects it over Bluetooth
 - **Keyboard and mouse:** USB or Bluetooth
